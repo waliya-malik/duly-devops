@@ -1,0 +1,115 @@
+# The GitLab CI/CD pipeline. It runs by itself on every push.
+#
+#   test     -> unit tests (pytest)
+#   quality  -> SonarQube code scan (code quality + code-level security)
+#   build    -> build the Docker images and push them to the GitLab registry
+#   security -> Trivy scans the images; HIGH/CRITICAL problems stop the pipeline
+#   deploy   -> (main branch only) copy files to the EC2 server and update Kubernetes
+#   e2e      -> (main branch only) Playwright opens the live website in a browser and tests it
+#
+# Variables to add in GitLab (Settings > CI/CD > Variables), explained in docs/05-pipeline.md:
+#   EC2_HOST, SSH_PRIVATE_KEY (type: File), SONAR_HOST_URL, SONAR_TOKEN, SONAR_PROJECT_KEY, SONAR_ORGANIZATION
+# Plus a deploy token named "gitlab-deploy-token" (gives CI_DEPLOY_USER / CI_DEPLOY_PASSWORD).
+
+stages: [test, quality, build, security, deploy, e2e]
+
+variables:
+  IMAGE_TAG: $CI_COMMIT_SHORT_SHA
+  BACKEND_IMAGE: $CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHORT_SHA
+  FRONTEND_IMAGE: $CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHORT_SHA
+
+unit-tests:
+  stage: test
+  image: python:3.12-slim
+  script:
+    - pip install -q -r backend/requirements.txt -r backend/requirements-dev.txt
+    - cd backend
+    - pytest -q --junitxml=report.xml --cov=app --cov-report=xml:coverage.xml
+  artifacts:
+    when: always
+    reports:
+      junit: backend/report.xml
+    paths: [backend/coverage.xml]
+
+sonarqube:
+  stage: quality
+  image:
+    name: sonarsource/sonar-scanner-cli:latest
+    entrypoint: [""]
+  needs: [unit-tests]   # uses the coverage report from the tests
+  script:
+    - sonar-scanner
+      -Dsonar.host.url="$SONAR_HOST_URL"
+      -Dsonar.token="$SONAR_TOKEN"
+      -Dsonar.projectKey="$SONAR_PROJECT_KEY"
+      -Dsonar.organization="$SONAR_ORGANIZATION"
+      -Dsonar.qualitygate.wait=true
+  rules:
+    - if: $SONAR_TOKEN    # skipped until you add the SonarQube variables
+
+.docker:
+  image: docker:27
+  services: [docker:27-dind]
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+
+build-images:
+  extends: .docker
+  stage: build
+  script:
+    - docker build -t "$BACKEND_IMAGE" backend
+    - docker build -t "$FRONTEND_IMAGE" frontend
+    - docker push "$BACKEND_IMAGE"
+    - docker push "$FRONTEND_IMAGE"
+
+trivy-scan:
+  stage: security
+  image:
+    name: aquasec/trivy:latest
+    entrypoint: [""]
+  variables:
+    TRIVY_USERNAME: $CI_REGISTRY_USER
+    TRIVY_PASSWORD: $CI_REGISTRY_PASSWORD
+    TRIVY_NO_PROGRESS: "true"
+  script:
+    # Full report for the logs, then the strict check that can fail the pipeline
+    - trivy image --severity LOW,MEDIUM,HIGH,CRITICAL "$BACKEND_IMAGE"
+    - trivy image --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL "$BACKEND_IMAGE"
+    - trivy image --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL "$FRONTEND_IMAGE"
+    # Also checks our Kubernetes and Terraform files for risky settings (report only)
+    - trivy config --exit-code 0 k8s terraform
+
+deploy:
+  stage: deploy
+  image: alpine:3.20
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  environment:
+    name: production
+    url: http://$EC2_HOST
+  before_script:
+    - apk add --no-cache openssh-client
+    - chmod 600 "$SSH_PRIVATE_KEY"
+    - mkdir -p ~/.ssh && ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+  script:
+    - ssh -i "$SSH_PRIVATE_KEY" ubuntu@"$EC2_HOST" "mkdir -p ~/duly"
+    - scp -i "$SSH_PRIVATE_KEY" -r k8s monitoring scripts ubuntu@"$EC2_HOST":~/duly/
+    # The registry password is sent through stdin, so it never appears on a command line
+    - |
+      printf '%s' "$CI_DEPLOY_PASSWORD" | ssh -i "$SSH_PRIVATE_KEY" ubuntu@"$EC2_HOST" \
+        "REG_PASS=\$(cat) IMAGE_TAG=$IMAGE_TAG REGISTRY_IMAGE=$CI_REGISTRY_IMAGE REGISTRY=$CI_REGISTRY REG_USER=$CI_DEPLOY_USER bash ~/duly/scripts/deploy.sh"
+
+e2e-tests:
+  stage: e2e
+  image: mcr.microsoft.com/playwright/python:v1.49.0-noble
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - pip install -q -r tests/e2e/requirements.txt
+    - pytest tests/e2e --base-url "http://$EC2_HOST" --junitxml=e2e-report.xml
+  artifacts:
+    when: always
+    reports:
+      junit: e2e-report.xml

@@ -1,0 +1,18 @@
+# Stage 1: install the Python packages
+FROM python:3.12-slim AS builder
+WORKDIR /build
+COPY requirements.txt .
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+
+# Stage 2: the small final image with only what we need to run
+FROM python:3.12-slim
+WORKDIR /app
+COPY --from=builder /install /usr/local
+COPY app ./app
+# run as a normal user, not root
+RUN useradd --create-home appuser
+USER appuser
+EXPOSE 8000
+# The same image is used for the worker, with a different command:
+#   python -m app.worker
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

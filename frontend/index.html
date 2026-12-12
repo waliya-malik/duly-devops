@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Duly</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%2326241f'/%3E%3Cpath d='m10 16.5 4 4 8-9' stroke='%23f05a28' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <script>const pal = new URLSearchParams(location.search).get("palette"); if (pal) document.documentElement.dataset.palette = pal;
+  document.documentElement.dataset.theme = localStorage.getItem("duly-theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");</script>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <aside class="side">
+    <div class="brand">
+      <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect class="logo-bg" width="32" height="32" rx="9"/><path class="logo-tick" d="m10 16.5 4 4 8-9" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Duly
+    </div>
+    <nav class="nav" aria-label="Main">
+      <a href="#/dashboard" data-route="dashboard"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="10" rx="2.5"/><rect x="13" y="3" width="8" height="6" rx="2.5"/><rect x="13" y="11" width="8" height="10" rx="2.5"/><rect x="3" y="15" width="8" height="6" rx="2.5"/></svg>Dashboard</a>
+      <a href="#/tasks" data-route="tasks"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="7" r="1.6"/><circle cx="5" cy="17" r="1.6"/><path d="M10 7h10M10 17h10"/></svg>Tasks<span class="count" id="nav-open" hidden></span></a>
+      <a href="#/calendar" data-route="calendar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Calendar</a>
+      <a href="#/achievements" data-route="achievements"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 21h8M9 17h6"/></svg>Achievements</a>
+      <a href="#/worker" data-route="worker"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>Worker<span class="count" id="nav-queue" hidden></span></a>
+    </nav>
+    <div class="side-foot">
+      <button class="theme-btn" type="button" data-theme-toggle></button>
+      <div class="status-card"><b><span class="dot"></span><span id="side-state">Worker idle</span></b><span id="side-sub">Queue is empty</span></div>
+    </div>
+  </aside>
+
+  <main class="content">
+    <button class="theme-btn m-theme" type="button" data-theme-toggle></button>
+
+    <!-- ===== Dashboard ===== -->
+    <section class="screen" data-screen="dashboard" aria-labelledby="dash-h">
+      <div class="page-head">
+        <div><h1 id="dash-h">Hello</h1><p class="sub" id="summary">Loading your tasks…</p></div>
+        <div class="head-right"><span class="fresh" id="fresh"></span></div>
+      </div>
+      <div class="bento">
+        <section class="tile s6 t-add" aria-labelledby="add-h">
+          <div class="tile-head"><h2 id="add-h">New task</h2><span class="note">Press <span class="kbd">N</span> to jump here</span></div>
+          <form class="add-form" data-add novalidate>
+            <div class="field f-title"><label for="title">What needs doing?</label><input class="input" id="title" name="title" maxlength="200" autocomplete="off" placeholder="Submit the DevOps lab report" aria-describedby="add-msg"></div>
+            <div class="field">
+              <label for="due">Due <span class="opt">(optional)</span></label>
+              <input class="input" id="due" name="due" type="datetime-local" aria-describedby="add-msg">
+              <div class="due-quick" role="group" aria-label="Quick due dates">
+                <button class="chip-btn" type="button" data-due="today">Today 6 PM</button>
+                <button class="chip-btn" type="button" data-due="tomorrow">Tomorrow 9 AM</button>
+                <button class="chip-btn" type="button" data-due="week">Next Monday</button>
+              </div>
+            </div>
+            <button class="btn morph" type="submit"><span class="m-lbl">Add task</span><span class="m-dots" aria-hidden="true"><i></i><i></i><i></i></span><svg class="m-tick" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          </form>
+          <p class="form-msg" id="add-msg" role="alert"></p>
+          <div class="ideas" id="ideas"><span>Quick add</span></div>
+          <div class="just" id="just"><span class="just-empty">Add a task and watch it travel to the worker.</span></div>
+        </section>
+
+        <section class="tile s6 t-worker" aria-labelledby="worker-h">
+          <div class="tile-head"><h2 id="worker-h">Worker</h2><span class="live" id="worker-state">Idle</span><a class="link" href="#/worker">Activity</a></div>
+          <div class="worker-top">
+            <div class="q-big"><span class="q-num" id="q-num">0</span><span class="q-label">in queue</span></div>
+            <div class="avg"><b id="avg-wait">–</b><span>average wait</span></div>
+          </div>
+          <ul class="queue" id="queue" aria-label="Tasks waiting for a reminder"></ul>
+          <p class="q-more" id="q-more"></p>
+          <p class="sent-head">Recently sent</p>
+          <ul class="sent-list" id="sent-list"></ul>
+        </section>
+
+        <section class="tile s4" aria-labelledby="ring-h">
+          <div class="tile-head"><h2 id="ring-h">Reminders</h2></div>
+          <div class="ring-row">
+            <svg class="ring" viewBox="0 0 128 128" aria-hidden="true"><circle class="track" cx="64" cy="64" r="54"/><circle class="val" id="ring-val" cx="64" cy="64" r="54" stroke-dasharray="339.3" stroke-dashoffset="339.3"/></svg>
+            <div class="big-txt"><b id="ring-num">0 of 0</b><span>reminders sent</span></div>
+          </div>
+        </section>
+
+        <section class="tile s4" aria-labelledby="due-h">
+          <div class="tile-head"><h2 id="due-h">Overdue</h2><a class="link" href="#/tasks">View</a></div>
+          <div class="num-xl" id="due-num">0</div>
+          <p class="tile-foot ell" id="due-task"></p>
+        </section>
+
+        <section class="tile s4 t-mini-streak" aria-labelledby="ms-h">
+          <div class="tile-head"><h2 id="ms-h">Streak</h2><a class="link" href="#/achievements">Achievements</a></div>
+          <div class="num-xl" id="ms-num">0<small>days</small></div>
+          <div class="week-dots" id="ms-dots" aria-label="Days with a finished task this week"></div>
+        </section>
+
+        <section class="tile s7" aria-labelledby="today-h">
+          <div class="tile-head"><h2 id="today-h">Tasks</h2><div class="tabs" data-tabs="dash" role="group" aria-label="Show tasks"></div></div>
+          <ul class="tasks" data-list="dash"></ul>
+        </section>
+
+        <section class="tile s5" aria-labelledby="time-h">
+          <div class="tile-head"><h2 id="time-h">Next 7 days</h2><a class="link" href="#/calendar">Calendar</a></div>
+          <ul class="days" id="days"></ul>
+          <p class="foot" id="time-foot"></p>
+        </section>
+      </div>
+    </section>
+
+    <!-- ===== Tasks ===== -->
+    <section class="screen" data-screen="tasks" aria-labelledby="tasks-h" hidden>
+      <div class="page-head"><div><h1 id="tasks-h">Tasks</h1><p class="sub" id="tasks-sub"></p></div></div>
+      <div class="bento">
+        <section class="tile s12" aria-label="Add a task">
+          <form class="add-form wide" data-add novalidate>
+            <div class="field"><label for="title2">What needs doing?</label><input class="input" id="title2" name="title" maxlength="200" autocomplete="off" placeholder="Book a slot for the demo" aria-describedby="add-msg2"></div>
+            <div class="field"><label for="due2">Due <span class="opt">(optional)</span></label><input class="input" id="due2" name="due" type="datetime-local" aria-describedby="add-msg2"></div>
+            <button class="btn morph" type="submit"><span class="m-lbl">Add task</span><span class="m-dots" aria-hidden="true"><i></i><i></i><i></i></span><svg class="m-tick" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          </form>
+          <p class="form-msg" id="add-msg2" role="alert"></p>
+        </section>
+        <section class="tile s12" aria-label="Task list">
+          <div class="toolbar">
+            <input class="input sm" id="search" type="search" placeholder="Search tasks" aria-label="Search tasks">
+            <div class="tabs" data-tabs="page" role="group" aria-label="Show tasks"></div>
+          </div>
+          <ul class="tasks" data-list="page"></ul>
+        </section>
+      </div>
+    </section>
+
+    <!-- ===== Calendar ===== -->
+    <section class="screen" data-screen="calendar" aria-labelledby="cal-h" hidden>
+      <div class="page-head">
+        <div><h1 id="cal-h">Calendar</h1><p class="sub" id="cal-sub"></p></div>
+        <div class="week-nav">
+          <button class="btn-ghost" type="button" id="wk-prev" aria-label="Previous week">←</button>
+          <button class="btn-ghost" type="button" id="wk-today">This week</button>
+          <button class="btn-ghost" type="button" id="wk-next" aria-label="Next week">→</button>
+        </div>
+      </div>
+      <div class="week" id="week"></div>
+      <p class="foot" id="cal-foot"></p>
+    </section>
+
+    <!-- ===== Achievements ===== -->
+    <section class="screen" data-screen="achievements" aria-labelledby="ach-h" hidden>
+      <div class="page-head"><div><h1 id="ach-h">Achievements</h1><p class="sub">Finish a task every day to grow your streak and earn badges.</p></div></div>
+      <div class="bento">
+        <section class="tile s5 t-streak" aria-labelledby="streak-h">
+          <div class="tile-head"><h2 id="streak-h">Current streak</h2></div>
+          <div class="streak-big"><b id="streak-num">0</b><span id="streak-unit">days</span></div>
+          <p class="note" id="streak-note">Finish a task every day to keep it going.</p>
+          <div class="streak-stats">
+            <div><b id="best-streak">0</b><span>best streak</span></div>
+            <div><b id="done-total">0</b><span>tasks finished</span></div>
+            <div><b id="badges-won">0</b><span>badges earned</span></div>
+          </div>
+          <div class="week-dots" id="week-dots" aria-label="Days with a finished task this week"></div>
+        </section>
+        <section class="tile s7" aria-labelledby="heat-h">
+          <div class="tile-head"><h2 id="heat-h">Last 5 weeks</h2><span class="note">Tasks finished per day</span></div>
+          <div class="heat" id="heat"></div>
+          <div class="heat-key" aria-hidden="true">Less <span class="cell"></span><span class="cell l1"></span><span class="cell l2"></span><span class="cell l3"></span> More</div>
+        </section>
+      </div>
+      <h2 class="section-h">Badges</h2>
+      <div class="badges" id="badges"></div>
+    </section>
+
+    <!-- ===== Worker ===== -->
+    <section class="screen" data-screen="worker" aria-labelledby="wk-h" hidden>
+      <div class="page-head"><div><h1 id="wk-h">Worker</h1><p class="sub" id="wk-sub"></p></div></div>
+      <div class="bento">
+        <section class="tile s12" aria-labelledby="flow-h">
+          <div class="tile-head"><h2 id="flow-h">How a reminder travels</h2></div>
+          <div class="flow">
+            <div class="flow-step"><b>You add a task</b><span>The page sends it to the API</span></div>
+            <div class="flow-step"><b>API saves it</b><span>FastAPI writes it to PostgreSQL</span></div>
+            <div class="flow-step"><b>Redis queue</b><span id="flow-q">0 in queue</span></div>
+            <div class="flow-step hl"><b>Worker sends it</b><span id="flow-w">0 reminders sent</span></div>
+          </div>
+        </section>
+        <section class="tile s12" aria-labelledby="log-h">
+          <div class="tile-head"><h2 id="log-h">Reminder log</h2><span class="note">Newest first</span></div>
+          <table class="log">
+            <thead><tr><th>Task</th><th>Status</th><th class="num hide-sm">Added</th><th class="num">Reminder sent</th><th class="num hide-sm">Waited</th></tr></thead>
+            <tbody id="log"></tbody>
+          </table>
+        </section>
+      </div>
+    </section>
+
+    <p class="demo-note" id="demo-note" hidden>Sample data: this page is running with <code>?demo</code>, so nothing is saved.</p>
+  </main>
+
+  <div class="sr" aria-live="polite" id="announce"></div>
+  <div id="toast-slot"></div>
+  <script src="app.js"></script>
+</body>
+</html>

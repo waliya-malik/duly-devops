@@ -1,0 +1,11 @@
+# Namespaces are like folders inside Kubernetes.
+# "taskapp" holds our app, "monitoring" holds Prometheus, Grafana and Loki.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: taskapp
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring

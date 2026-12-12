@@ -1,0 +1,48 @@
+# Ansible sets up the fresh EC2 server so it can run our app:
+#   - adds swap (extra memory on disk, so a small server doesn't run out),
+#   - installs k3s (a small, complete Kubernetes),
+#   - waits until Kubernetes is ready.
+# Run it with:  ansible-playbook -i inventory.ini playbook.yml   (scripts/setup.sh does this for you)
+
+- name: Prepare the Duly server
+  hosts: duly
+  become: true   # run commands as root (sudo)
+
+  tasks:
+    - name: Update the package list and install basic tools
+      ansible.builtin.apt:
+        name: [curl, ca-certificates]
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create a 2 GB swap file
+      ansible.builtin.command: fallocate -l 2G /swapfile
+      args:
+        creates: /swapfile          # skip if it already exists
+      register: swapfile
+
+    - name: Turn the swap file on, now and after every reboot
+      ansible.builtin.shell: |
+        chmod 600 /swapfile
+        mkswap /swapfile
+        swapon /swapfile
+        echo '/swapfile none swap sw 0 0' >> /etc/fstab
+      when: swapfile.changed
+
+    - name: Install k3s (lightweight Kubernetes)
+      ansible.builtin.shell: curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="--write-kubeconfig-mode 644" sh -
+      args:
+        creates: /usr/local/bin/k3s   # skip if already installed
+
+    - name: Wait until the Kubernetes node is Ready
+      ansible.builtin.command: kubectl wait --for=condition=Ready node --all --timeout=180s
+      changed_when: false
+
+    - name: Show the node
+      ansible.builtin.command: kubectl get nodes -o wide
+      register: nodes
+      changed_when: false
+
+    - name: Print it
+      ansible.builtin.debug:
+        var: nodes.stdout_lines

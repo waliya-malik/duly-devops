@@ -1,0 +1,52 @@
+# Runs the whole app on your own computer:  docker compose up --build
+# Then open http://localhost:8080
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: taskapp
+      POSTGRES_PASSWORD: localdev   # only for your laptop; on the server it comes from a Kubernetes Secret
+      POSTGRES_DB: taskapp
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "taskapp"]
+      interval: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+
+  backend:
+    build: ./backend
+    environment: &app-env
+      DATABASE_URL: postgresql+psycopg://taskapp:localdev@postgres:5432/taskapp
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  worker:
+    build: ./backend
+    command: ["python", "-m", "app.worker"]
+    environment: *app-env
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "8080:8080"
+    depends_on: [backend]
+
+  # Optional: a local SonarQube server. Start it with:  docker compose --profile sonar up sonarqube
+  # Then open http://localhost:9000 (login admin / admin). Needs about 2 GB of free RAM.
+  sonarqube:
+    image: sonarqube:community
+    profiles: ["sonar"]
+    ports:
+      - "9000:9000"
+
+volumes:
+  pgdata:
