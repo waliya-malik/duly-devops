@@ -1,5 +1,9 @@
-# nginx-unprivileged runs as a normal user (not root), which is safer
-FROM nginxinc/nginx-unprivileged:1.27-alpine
+# nginx-unprivileged runs as a normal user (not root), which is safer.
+# "mainline" gets nginx security fixes first; old version tags stop getting them and Trivy fails the pipeline.
+FROM nginxinc/nginx-unprivileged:mainline-alpine
+# Install security fixes released after the base image was built
+USER root
+RUN apk upgrade --no-cache
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY index.html /usr/share/nginx/html/index.html
 COPY app.css app.js theme-init.js /usr/share/nginx/html/
