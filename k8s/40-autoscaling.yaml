@@ -1,0 +1,48 @@
+# Scaling: Kubernetes adds backend copies automatically when they get busy.
+# - Always at least 2 copies (so one can crash while the other serves).
+# - Up to 5 copies when the average CPU use is above 60% of what each pod requested.
+# k3s already includes metrics-server, which measures the CPU.
+# Watch it live:  kubectl -n taskapp get hpa -w
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: backend
+  namespace: taskapp
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: backend
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 120   # wait 2 minutes before removing copies again
+---
+# Keep at least one frontend and one backend copy running during node maintenance
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: backend
+  namespace: taskapp
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: backend }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: frontend
+  namespace: taskapp
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: frontend }

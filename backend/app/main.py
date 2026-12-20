@@ -4,12 +4,13 @@ Every new task is also pushed onto a Redis queue, so the worker can send a remin
 """
 import logging
 import os
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime
 
 import redis
 from fastapi import FastAPI, HTTPException, Request
-from prometheus_client import Counter, make_asgi_app
+from prometheus_client import Counter, Histogram, make_asgi_app
 from pydantic import BaseModel, Field
 
 from .db import SessionLocal, Task, init_db
@@ -24,6 +25,10 @@ redis_client = redis.from_url(REDIS_URL)  # connects lazily, on first use
 # Prometheus metrics (shown in Grafana)
 TASKS_CREATED = Counter("tasks_created_total", "Number of tasks created")
 HTTP_REQUESTS = Counter("http_requests_total", "HTTP requests", ["method", "path", "status"])
+REQUEST_LATENCY = Histogram(
+    "http_request_duration_seconds", "Time to answer an HTTP request (response time)", ["method", "path"],
+    buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5),
+)
 
 
 def enqueue(task_id: int) -> None:
@@ -43,11 +48,13 @@ app.mount("/metrics", make_asgi_app())  # not under /api, so the public website 
 
 @app.middleware("http")
 async def count_requests(request: Request, call_next):
+    start = time.perf_counter()
     response = await call_next(request)
     route = request.scope.get("route")
     # use the route template (/api/tasks/{task_id}), not the real URL, so the metric stays small
     path = route.path if route else "other"
     HTTP_REQUESTS.labels(request.method, path, response.status_code).inc()
+    REQUEST_LATENCY.labels(request.method, path).observe(time.perf_counter() - start)
     return response
 
 

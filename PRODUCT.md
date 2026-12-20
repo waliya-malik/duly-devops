@@ -16,7 +16,7 @@ Primary: examiners and classmates watching a live DevOps course demo, usually on
 
 ## Product Purpose
 
-Duly is a small task tracker (name chosen by Claude; the user delegated naming): add a task with an optional due date, tick it done, delete it. Each new task is handed through a Redis queue to a background worker that sends a reminder for it. The app exists to give a DevOps pipeline (Docker, Kubernetes, GitLab CI, Terraform/Ansible on AWS EC2, Playwright, Prometheus/Grafana/Loki, SonarQube, Trivy) something real to build, deploy, test and monitor. Success: in the demo, a viewer sees a task added and, seconds later, sees the worker's reminder land, so the background system is visible.
+Duly is a small task tracker (name chosen by Claude; the user delegated naming): add a task with an optional due date, tick it done, delete it. Each new task is handed through a Redis queue to a background worker that sends a reminder for it. The app exists to give a DevOps pipeline (Docker, Kubernetes, GitHub Actions, Docker Hub, Terraform/Ansible on AWS EC2, Playwright, Prometheus/Grafana/Loki, SonarQube, Trivy) something real to build, deploy, test and monitor. Success: in the demo, a viewer sees a task added and, seconds later, sees the worker's reminder land, so the background system is visible.
 
 ## Positioning
 
@@ -24,7 +24,7 @@ Unlike a plain to-do list, Duly makes its background worker visible: every task 
 
 ## Operating Context
 
-Shown live during a project demo, alongside GitLab pipeline runs and a Grafana dashboard. Data is whatever the team types during the demo; the page polls the API every 5 seconds.
+Shown live during a project demo, alongside GitHub Actions pipeline runs and a Grafana dashboard. Data is whatever the team types during the demo; the page polls the API every 5 seconds.
 
 ## Capabilities and Constraints
 
