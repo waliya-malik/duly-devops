@@ -57,6 +57,6 @@ Playwright opens a hidden Chrome, adds a task, ticks it, deletes it, and waits f
 docker compose --profile sonar up sonarqube
 ```
 
-Open **http://localhost:9000** (login `admin` / `admin`, then change the password). This needs about 2 GB of free memory. For the pipeline we use SonarQube Cloud instead (step 5), because GitLab can't reach your laptop.
+Open **http://localhost:9000** (login `admin` / `admin`, then change the password). This needs about 2 GB of free memory. For the pipeline we use SonarQube Cloud instead (step 5), because GitHub Actions can't reach your laptop.
 
-➡️ Next: [Put the code on GitLab](03-gitlab.md)
+➡️ Next: [Put the code on GitHub](03-github.md)

@@ -1,19 +1,40 @@
-# Ansible sets up the fresh EC2 server so it can run our app:
-#   - adds swap (extra memory on disk, so a small server doesn't run out),
-#   - installs k3s (a small, complete Kubernetes),
-#   - waits until Kubernetes is ready.
+# Ansible sets up the fresh EC2 server completely, so nothing is done by hand:
+#   - packages, swap, Docker,
+#   - security hardening (automatic updates, fail2ban, SSH, kernel),
+#   - users: "deploy" (used only by the GitHub Actions pipeline, no sudo),
+#   - k3s (a small, complete Kubernetes),
+#   - the monitoring stack (Prometheus, Grafana, Loki, alerts), separate from the pipeline,
+#   - the app itself, if its images are already on Docker Hub.
 # Run it with:  ansible-playbook -i inventory.ini playbook.yml   (scripts/setup.sh does this for you)
 
 - name: Prepare the Duly server
   hosts: duly
   become: true   # run commands as root (sudo)
+  vars:
+    project_dir: "{{ playbook_dir }}/.."
+    # Public key of the pipeline's SSH key (scripts/setup.sh creates it): only the "deploy" user accepts it
+    deploy_public_key: "{{ lookup('env', 'HOME') }}/.ssh/duly-deploy.pub"
+    # Your Docker Hub username; when set, Ansible also deploys the app's ":latest" images
+    dockerhub_username: ""
 
   tasks:
     - name: Update the package list and install basic tools
       ansible.builtin.apt:
-        name: [curl, ca-certificates]
+        name: [curl, ca-certificates, openssl, docker.io]
         update_cache: true
         cache_valid_time: 3600
+
+    - name: Start Docker and let the ubuntu user use it
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Add ubuntu to the docker group
+      ansible.builtin.user:
+        name: ubuntu
+        groups: docker
+        append: true
 
     - name: Create a 2 GB swap file and turn it on, now and after every reboot
       ansible.builtin.shell: |
@@ -75,7 +96,7 @@
       ansible.builtin.shell: >
         set -o pipefail &&
         curl -sfL https://get.k3s.io |
-        INSTALL_K3S_EXEC="--write-kubeconfig-mode 644 --secrets-encryption" sh -
+        INSTALL_K3S_EXEC="--write-kubeconfig-mode 600 --secrets-encryption" sh -
       args:
         executable: /bin/bash
         creates: /usr/local/bin/k3s   # skip if already installed
@@ -92,6 +113,80 @@
     - name: Print it
       ansible.builtin.debug:
         var: nodes.stdout_lines
+
+    # ---------------- Users ----------------
+    - name: Create the "deploy" user (the pipeline logs in as this user; it has no sudo)
+      ansible.builtin.user:
+        name: deploy
+        shell: /bin/bash
+        create_home: true
+
+    - name: Create .ssh and .kube folders for ubuntu and deploy
+      ansible.builtin.file:
+        path: "/home/{{ item.0 }}/{{ item.1 }}"
+        state: directory
+        owner: "{{ item.0 }}"
+        group: "{{ item.0 }}"
+        mode: "0700"
+      loop: "{{ ['ubuntu', 'deploy'] | product(['.ssh', '.kube']) | list }}"
+
+    - name: Allow the pipeline's SSH key to log in as deploy
+      ansible.builtin.copy:
+        content: "{{ lookup('file', deploy_public_key) }}\n"
+        dest: /home/deploy/.ssh/authorized_keys
+        owner: deploy
+        group: deploy
+        mode: "0600"
+
+    - name: Give ubuntu and deploy their own private copy of the Kubernetes login (kubeconfig)
+      ansible.builtin.copy:
+        src: /etc/rancher/k3s/k3s.yaml
+        remote_src: true
+        dest: "/home/{{ item }}/.kube/config"
+        owner: "{{ item }}"
+        group: "{{ item }}"
+        mode: "0600"
+      loop: [ubuntu, deploy]
+
+    - name: Make kubectl use that private kubeconfig, also for commands run over SSH
+      ansible.builtin.blockinfile:
+        path: "/home/{{ item }}/.bashrc"
+        insertbefore: BOF
+        marker: "# {mark} kubeconfig (managed by Ansible)"
+        block: export KUBECONFIG="$HOME/.kube/config"
+        owner: "{{ item }}"
+        group: "{{ item }}"
+        mode: "0644"
+        create: true
+      loop: [ubuntu, deploy]
+
+    # ---------------- Monitoring + app ----------------
+    - name: Copy the Kubernetes files and scripts to the server
+      ansible.builtin.copy:
+        src: "{{ project_dir }}/{{ item }}"
+        dest: /home/ubuntu/duly/
+        owner: ubuntu
+        group: ubuntu
+        mode: preserve
+      loop: [k8s, monitoring, scripts]
+
+    - name: Install the monitoring stack (Prometheus, alerts, Grafana, Loki), separate from CI/CD
+      ansible.builtin.command: bash /home/ubuntu/duly/scripts/deploy-monitoring.sh
+      become: false
+      environment:
+        KUBECONFIG: /home/ubuntu/.kube/config
+      register: monitoring
+      changed_when: true
+
+    - name: Deploy the app from Docker Hub (latest images), when a Docker Hub user is set
+      ansible.builtin.command: bash /home/ubuntu/duly/scripts/deploy.sh
+      become: false
+      environment:
+        KUBECONFIG: /home/ubuntu/.kube/config
+        BACKEND_IMAGE: "docker.io/{{ dockerhub_username }}/duly-backend:latest"
+        FRONTEND_IMAGE: "docker.io/{{ dockerhub_username }}/duly-frontend:latest"
+      when: dockerhub_username | length > 0
+      changed_when: true
 
   handlers:
     - name: Restart ssh

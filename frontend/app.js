@@ -19,7 +19,7 @@ function demoApi() {
   const add = (iso, sec) => new Date(new Date(iso).getTime() + sec * 1000).toISOString();
   const T = (id, title, created, due, doneAt) => ({ id, title, created_at: created, due_at: due, done: !!doneAt, completed_at: doneAt, reminded: true, reminded_at: add(created, 2 + (id % 5)) });
   const tasks = [
-    T(30, "Set up the GitLab repository", at(-30, 10), at(-29, 12), at(-29, 11)),
+    T(30, "Set up the GitHub repository", at(-30, 10), at(-29, 12), at(-29, 11)),
     T(31, "Write the backend Dockerfile", at(-24, 9), at(-22, 18), at(-23, 15)),
     T(32, "Run docker compose locally", at(-20, 14), null, at(-20, 16)),
     T(33, "Create the Kubernetes manifests", at(-15, 10), at(-12, 18), at(-13, 19)),
@@ -27,7 +27,7 @@ function demoApi() {
     T(35, "Scan images with Trivy", at(-8, 9), at(-7, 12), at(-7, 10)),
     T(36, "Create the AWS budget alert", at(-6, 9), at(-5, 12), at(-5, 11)),
     T(37, "Write the Terraform for EC2", at(-5, 10), at(-3, 18), at(-3, 16)),
-    T(38, "Push Terraform files to GitLab", at(-3, 10), at(-2, 18), at(-2, 17)),
+    T(38, "Push Terraform files to GitHub", at(-3, 10), at(-2, 18), at(-2, 17)),
     T(39, "Run the Ansible playbook", at(-2, 9), at(-1, 18), at(-1, 14)),
     T(40, "Fix Trivy HIGH finding in backend image", at(-1, 9), at(0, 9), at(0, 8)),
     T(41, "Write SonarQube quality gate notes", at(-1, 15), at(-1, 20), null),

@@ -17,7 +17,7 @@ Using the main account for everyday work is risky. We make a separate user that 
 1. Search **IAM** → Users → **Create user**. Name: `terraform`.
 2. Permissions: **Attach policies directly** → tick **AmazonEC2FullAccess** → Create.
 3. Open the new user → **Security credentials** → **Create access key** → choose "Command Line Interface (CLI)".
-4. You get an **Access key ID** and a **Secret access key**. Keep the page open for the next step. Never paste these into a file in the project or into GitLab.
+4. You get an **Access key ID** and a **Secret access key**. Keep the page open for the next step. Never paste these into a file in the project or into GitHub.
 
 In the Ubuntu terminal:
 
@@ -64,26 +64,33 @@ This makes `~/.ssh/duly` (private) and `~/.ssh/duly.pub` (public). Terraform upl
 
 ## 4.5 Create and set up the server: one command
 
-From the project folder:
+Your Docker Hub username lets Ansible also start the app right away (skip it on the very first run, before the pipeline has pushed any images). From the project folder:
 
 ```bash
+export DOCKERHUB_USERNAME=<your-docker-hub-username>   # optional
 bash scripts/setup.sh
 ```
 
 What happens, step by step:
 
-1. **`terraform init`** downloads the AWS plugin for Terraform.
-2. **`terraform apply`** reads `terraform/main.tf` and creates:
+1. A second SSH key, **`~/.ssh/duly-deploy`**, is created for the pipeline. It can only log in as the limited `deploy` user.
+2. **`terraform init`** downloads the AWS plugin for Terraform.
+3. **`terraform apply`** shows everything it will create and waits for you to type **`yes`**. Then it creates:
+   - a **VPC** (our own private network, `10.0.0.0/16`) with a **public subnet**, an **internet gateway** and a **route table** (`terraform/network.tf`),
    - the **key pair** (our public key, uploaded),
-   - the **security group**, the server's firewall. It opens port **22** (SSH, so we and GitLab can log in), **80** (the website) and **30300** (Grafana),
-   - the **EC2 instance**: Ubuntu 24.04, a 20 GB encrypted disk.
-3. The script writes the new server's IP into `ansible/inventory.ini` (Ansible's list of servers).
-4. **Ansible** runs `ansible/playbook.yml` on the server:
-   - adds 2 GB of **swap** (spare memory on disk),
-   - installs **k3s**, a small but complete Kubernetes,
-   - waits until Kubernetes says the node is **Ready**.
+   - the **security group**, the server's firewall. It opens port **22** (SSH, so we and the GitHub Actions pipeline can log in), **80** (the website) and **30300** (Grafana, only for your IP),
+   - the **EC2 instance**: Ubuntu 24.04, a 20 GB encrypted disk,
+   - an **Elastic IP**: a fixed public address that does not change when you stop and start the server.
+4. The script writes the server's IP into `ansible/inventory.ini` (Ansible's list of servers).
+5. **Ansible** runs `ansible/playbook.yml` on the server. Nothing is set up by hand:
+   - installs packages and **Docker**, adds 2 GB of **swap**,
+   - **security hardening**: automatic security updates, fail2ban, key-only SSH, no root login,
+   - creates the **`deploy` user** (for the pipeline, no sudo) and gives `ubuntu` and `deploy` their own Kubernetes login,
+   - installs **k3s**, a small but complete Kubernetes, with Secrets encrypted on disk,
+   - installs the **monitoring stack** (Prometheus with alert rules, kube-state-metrics, Grafana, Loki), separate from the pipeline,
+   - deploys the **app** from Docker Hub, if you set `DOCKERHUB_USERNAME`.
 
-At the end you see the server's **IP address**. Write it down; GitLab needs it in the next step.
+At the end you see the server's **IP address**. Write it down; GitHub needs it in the next step.
 
 You can log into the server yourself to look around:
 

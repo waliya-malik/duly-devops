@@ -5,4 +5,4 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 IP=$(terraform -chdir=terraform output -raw public_ip)
 ssh -i ~/.ssh/duly ubuntu@"$IP" \
-  "kubectl -n monitoring get secret grafana-secret -o jsonpath='{.data.admin-password}' | base64 -d; echo"
+  "KUBECONFIG=~/.kube/config kubectl -n monitoring get secret grafana-secret -o jsonpath='{.data.admin-password}' | base64 -d; echo"

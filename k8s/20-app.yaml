@@ -15,7 +15,8 @@ metadata:
   name: backend
   namespace: taskapp
 spec:
-  replicas: 2   # two copies: if one crashes, the other keeps serving
+  # No fixed replica count: the HorizontalPodAutoscaler (40-autoscaling.yaml) keeps 2 to 5 copies,
+  # adding more when CPU is busy. If one copy crashes, the other keeps serving.
   selector:
     matchLabels: { app: backend }
   template:

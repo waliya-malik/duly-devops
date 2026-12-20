@@ -1,32 +1,42 @@
-# Step 5: Set up the CI/CD pipeline
+# Step 5: Set up the CI/CD pipeline (GitHub Actions)
 
-**CI/CD** = Continuous Integration / Continuous Deployment. In plain words: every time someone pushes code, GitLab automatically tests it, checks it for security problems, packs it into Docker images and (on `main`) puts it on the server. Nobody copies files by hand.
+**CI/CD** = Continuous Integration / Continuous Deployment. In plain words: every time someone pushes code or opens a pull request, **GitHub Actions** automatically tests it, checks it for security problems, packs it into Docker images, pushes them to **Docker Hub** and (on `main`) puts them on the AWS server. Nobody copies files by hand.
 
-The recipe is the file **`.gitlab-ci.yml`**. GitLab finds it on every push.
+The recipe is the file **`.github/workflows/ci-cd.yml`**. GitHub finds it on every push and pull request.
 
-## 5.1 The eight stages (DevSecOps)
+## 5.1 The stages (DevSecOps)
 
+```mermaid
+flowchart LR
+  A[push / pull request] --> B[unit-tests]
+  A --> C[gitleaks]
+  A --> D[bandit]
+  A --> E[semgrep]
+  A --> F[pip-audit]
+  A --> G[trivy-code]
+  B --> S[sonarqube<br/>Quality Gate]
+  D --> S
+  B & C & D & E & F & G & S --> H[build-test-push<br/>build → Trivy image + SBOM →<br/>Playwright → Docker Hub]
+  H -->|main only| I[deploy<br/>SSH → EC2 → Kubernetes]
+  I --> J[smoke-test<br/>Playwright live + OWASP ZAP]
 ```
-test ─▶ code-security ─▶ quality ─▶ build ─▶ image-security ─▶ deploy ─▶ e2e ─▶ dast
-```
 
-Security is checked **four times**: in the code, in the settings files, in the finished images, and on the live website.
+Security is checked **four times**: in the code, in the settings files, in the finished images, and on the live website. Any red job stops everything after it.
 
-| Stage | Job | What it does | If it fails |
-|---|---|---|---|
-| test | `unit-tests` | Runs the pytest tests and measures code coverage. | Pipeline stops. Broken code never gets further. |
-| code-security | `gitleaks` | Searches the **whole git history** for leaked passwords, API keys and tokens. | Pipeline stops. |
-| code-security | `bandit` | **SAST** for Python: finds unsafe code such as SQL injection, `eval`, weak crypto, hard-coded passwords. | Pipeline stops on medium/high issues. |
-| code-security | `semgrep` | **SAST** with security rule packs for Python, Dockerfiles and JavaScript. Results also appear in GitLab's Security tab. | Pipeline stops. |
-| code-security | `pip-audit` | Checks every Python package in `requirements.txt` against known vulnerabilities. | Pipeline stops. |
-| code-security | `trivy-iac` | Checks Terraform, Kubernetes and Dockerfiles for risky settings (root containers, open firewall...). Accepted exceptions are explained in `.trivyignore`. | Pipeline stops on HIGH/CRITICAL. |
-| code-security | `trivy-deps` | Vulnerable dependencies and secrets in the source tree. | Pipeline stops. |
-| quality | `sonarqube` | SonarQube looks for bugs, security hotspots and messy code (Bandit's findings are imported too), then waits for its **Quality Gate** verdict. | Pipeline stops if the gate fails. |
-| build | `build-images` | Builds the backend and frontend Docker images and pushes them to GitLab's registry, tagged with the commit ID. Runs only if **all** security jobs passed. | Pipeline stops. |
-| image-security | `trivy-images` | Trivy checks every package inside the images. Any **HIGH** or **CRITICAL** one that has a fix fails the job. Also saves an **SBOM** (list of everything inside each image). | Pipeline stops. **Nothing unsafe is deployed.** |
-| deploy | `deploy` | Only on `main`. Logs into the EC2 server over SSH, copies the Kubernetes files, runs `scripts/deploy.sh`. | Pipeline stops, the old version keeps running. |
-| e2e | `e2e-tests` | Only on `main`. Playwright opens the **live** website: adds, ticks and deletes a task, waits for the worker's reminder, and checks security headers, XSS and that `/metrics` is private. | Shows the new version is broken. |
-| dast | `zap-dast` | Only on `main`. **OWASP ZAP** scans the live website from the outside like an attacker (DAST) and saves an HTML report. | Pipeline goes red on real problems. |
+| Job | What it does | If it fails |
+|---|---|---|
+| `unit-tests` | Runs the pytest tests and measures code coverage. | Pipeline stops. Broken code never gets further. |
+| `gitleaks` | Searches the **whole git history** for leaked passwords, API keys and tokens. | Pipeline stops. |
+| `bandit` | **SAST** for Python: finds unsafe code such as SQL injection, `eval`, weak crypto, hard-coded passwords. | Pipeline stops on medium/high issues. |
+| `semgrep` | **SAST** with security rule packs for Python, Dockerfiles, JavaScript and secrets. | Pipeline stops. |
+| `pip-audit` | Checks every Python package in `requirements.txt` against known vulnerabilities. | Pipeline stops. |
+| `trivy-code` | Checks Terraform, Kubernetes and Dockerfiles for risky settings (root containers, open firewall...), and the source tree for vulnerable dependencies and secrets. Accepted exceptions are explained in `.trivyignore`. | Pipeline stops on HIGH/CRITICAL. |
+| `sonarqube` | SonarQube looks for bugs, security hotspots and messy code (with coverage and Bandit's findings), then waits for its **Quality Gate** verdict. | Pipeline stops if the gate fails. |
+| `build-test-push` | 1. Builds the backend and frontend images, tagged with the commit ID.<br/>2. **Trivy** checks every package inside them: any fixable **HIGH/CRITICAL** fails the job. Saves an **SBOM** (list of everything inside each image).<br/>3. Starts the whole app with docker compose and runs the **Playwright** UI tests on it.<br/>4. Only on `main`: pushes the images to **Docker Hub** (`:<commit>` and `:latest`). | Pipeline stops. **Nothing unsafe or broken is pushed or deployed.** |
+| `deploy` | Only on `main`. Logs into the EC2 server over SSH as the `deploy` user, copies the Kubernetes files, runs `scripts/deploy.sh`. | Rolls back automatically; the old version keeps running. |
+| `smoke-test` | Only on `main`. Playwright opens the **live** website (adds, ticks and deletes a task, waits for the reminder, checks security headers, XSS and that `/metrics` is private), then **OWASP ZAP** scans it from the outside like an attacker (DAST). | Shows the new version is broken. |
+
+Reports (test results, coverage, Bandit, Semgrep, SBOMs, ZAP) are saved with each run: **Actions → the run → Artifacts**.
 
 ### Security inside the cluster and on the server
 
@@ -38,51 +48,67 @@ Security is checked **four times**: in the code, in the settings files, in the f
 | Server | Ansible turns on automatic security updates, fail2ban, key-only SSH without root, kernel hardening, and k3s Secret encryption on disk. |
 | AWS | Encrypted disk, IMDSv2, Grafana open to **your IP only** (Terraform refuses `0.0.0.0/0`). |
 
-## 5.2 Add the variables
+## 5.2 Create a Docker Hub access token
 
-The pipeline needs a few secrets. They live in GitLab, never in the code.
+1. Sign up at **hub.docker.com** (free).
+2. Your avatar → **Account settings → Personal access tokens → Generate new token**. Description: `github-actions`. Access: **Read & Write**. Copy the token (you only see it once).
 
-GitLab project → **Settings → CI/CD → Variables → Add variable**:
+The pipeline creates the repositories `duly-backend` and `duly-frontend` on the first push.
 
-| Key | Value | Settings |
-|---|---|---|
-| `EC2_HOST` | The server IP from step 4 | Visible |
-| `SSH_PRIVATE_KEY` | The **whole content** of `~/.ssh/duly` (run `cat ~/.ssh/duly` and copy everything, including the BEGIN and END lines) | **Type: File**, Protect variable |
+## 5.3 Add the secrets and variables to GitHub
 
-Also make sure you created the **`gitlab-deploy-token`** in [step 3.4](03-gitlab.md#34-create-the-deploy-token).
+They live in GitHub, never in the code. Repository → **Settings → Secrets and variables → Actions**.
 
-## 5.3 Connect SonarQube Cloud
+**Variables** tab → New repository variable:
 
-SonarQube Cloud is the online version of SonarQube, so GitLab can reach it.
+| Name | Value |
+|---|---|
+| `DOCKERHUB_USERNAME` | your Docker Hub username |
+| `EC2_HOST` | the server IP from step 4 |
 
-1. Go to **sonarcloud.io** → log in **with GitLab**.
-2. Create an **organization** (import it from your GitLab group/username) and add the `duly` project. Choose the **free** plan.
-3. When it asks how to analyze, pick **GitLab CI**. It shows you a **token**, the **project key** and the **organization key**.
-4. Add four more GitLab variables:
+**Secrets** tab → New repository secret:
 
-| Key | Value | Settings |
-|---|---|---|
-| `SONAR_HOST_URL` | `https://sonarcloud.io` | Visible |
-| `SONAR_TOKEN` | the token | **Masked**, Protect variable |
-| `SONAR_PROJECT_KEY` | the project key | Visible |
-| `SONAR_ORGANIZATION` | the organization key | Visible |
+| Name | Value |
+|---|---|
+| `DOCKERHUB_TOKEN` | the Docker Hub token from 5.2 |
+| `EC2_SSH_KEY` | the **whole content** of `~/.ssh/duly-deploy` (run `cat ~/.ssh/duly-deploy` and copy everything, including the BEGIN and END lines) |
 
-Until these exist, the `sonarqube` job is simply skipped, so the rest of the pipeline still works.
+Optional but recommended: **Settings → Environments → New environment → `production`** → tick **Required reviewers** and add yourself. Then every deploy waits for a click on **Approve**.
 
-## 5.4 Run it
+## 5.4 Connect SonarQube Cloud
 
-Push anything to `main` (or click **Build → Pipelines → Run pipeline**). Watch the stages turn green one by one. The first run takes about 10 minutes.
+SonarQube Cloud is the online version of SonarQube, so GitHub Actions can reach it.
+
+1. Go to **sonarcloud.io** → log in **with GitHub**.
+2. Create an **organization** (import your GitHub account) and add the `duly-devops` repository. Choose the **free** plan.
+3. **Administration → Analysis Method**: turn **off** "Automatic Analysis" (our pipeline runs it). Pick **GitHub Actions**: it shows a **token**.
+4. Add four more GitHub **secrets**:
+
+| Name | Value |
+|---|---|
+| `SONAR_HOST_URL` | `https://sonarcloud.io` |
+| `SONAR_TOKEN` | the token |
+| `SONAR_PROJECT_KEY` | the project key (Information page) |
+| `SONAR_ORGANIZATION` | the organization key |
+
+Until these exist, the `sonarqube` job is skipped with a warning, so the rest of the pipeline still works.
+
+## 5.5 Run it
+
+Merge a pull request into `main` (or **Actions → CI/CD (DevSecOps) → Run workflow**). Watch the jobs turn green one by one. The first run takes about 10 minutes.
 
 When `deploy` is green, open `http://<server-ip>`. Your app is live on AWS 🎉
 
 ## What `scripts/deploy.sh` does on the server
 
 1. Creates the two **namespaces** (`taskapp`, `monitoring`), like folders inside Kubernetes.
-2. Saves the deploy token as a Kubernetes **secret** called `regcred`, so Kubernetes can download our private images.
-3. The first time only, makes **random passwords** for the database and Grafana and stores them as secrets. No password is ever written in our code.
-4. Swaps the placeholders `IMAGE_BACKEND` / `IMAGE_FRONTEND` in `k8s/20-app.yaml` for the real image names and applies all the Kubernetes files.
-5. Waits until the new backend, worker and frontend pods are really running.
+2. Saves the Docker Hub login as a Kubernetes **secret** called `regcred`, so Kubernetes can download the images.
+3. The first time only, makes a **random database password** and stores it as a secret. No password is ever written in our code.
+4. Swaps the placeholders `IMAGE_BACKEND` / `IMAGE_FRONTEND` in `k8s/20-app.yaml` for the real image names and applies all the Kubernetes files (app, network policies, autoscaling).
+5. Waits until every pod is really running. If one does not start, it **rolls back** to the previous version.
 
-Because the backend and frontend run **2 copies** each, Kubernetes swaps them one at a time (a **rolling update**). The website never goes down during a deploy.
+Kubernetes swaps the pods one at a time (a **rolling update**), so the website never goes down during a deploy.
+
+Monitoring is **not** part of the pipeline: Ansible installs it once (`scripts/deploy-monitoring.sh`), so it keeps watching even when a deploy fails.
 
 ➡️ Next: [Monitoring with Grafana](06-monitoring.md)
