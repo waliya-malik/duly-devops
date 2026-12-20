@@ -23,9 +23,21 @@ spec:
       labels: { app: backend }
     spec:
       imagePullSecrets: [{ name: regcred }]
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: backend
           image: IMAGE_BACKEND
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
           envFrom: [{ configMapRef: { name: app-config } }]
           env:
             - name: POSTGRES_PASSWORD
@@ -45,6 +57,8 @@ spec:
           resources:
             requests: { cpu: 50m, memory: 96Mi }
             limits: { memory: 256Mi }
+      volumes:
+        - { name: tmp, emptyDir: {} }
 ---
 apiVersion: v1
 kind: Service
@@ -70,10 +84,22 @@ spec:
       labels: { app: worker }
     spec:
       imagePullSecrets: [{ name: regcred }]
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: worker
           image: IMAGE_BACKEND          # same image as the backend...
           command: ["python", "-m", "app.worker"]   # ...but runs the worker instead
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
           envFrom: [{ configMapRef: { name: app-config } }]
           env:
             - name: POSTGRES_PASSWORD
@@ -86,6 +112,8 @@ spec:
           resources:
             requests: { cpu: 20m, memory: 64Mi }
             limits: { memory: 192Mi }
+      volumes:
+        - { name: tmp, emptyDir: {} }
 ---
 apiVersion: v1
 kind: Service
@@ -111,16 +139,33 @@ spec:
       labels: { app: frontend }
     spec:
       imagePullSecrets: [{ name: regcred }]
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: frontend
           image: IMAGE_FRONTEND
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
           ports:
             - containerPort: 8080
           readinessProbe:
             httpGet: { path: /, port: 8080 }
+          livenessProbe:
+            httpGet: { path: /, port: 8080 }
+            periodSeconds: 20
           resources:
             requests: { cpu: 10m, memory: 16Mi }
             limits: { memory: 64Mi }
+      volumes:
+        - { name: tmp, emptyDir: {} }
 ---
 apiVersion: v1
 kind: Service
@@ -141,6 +186,7 @@ metadata:
   name: taskapp
   namespace: taskapp
 spec:
+  ingressClassName: traefik
   rules:
     - http:
         paths:

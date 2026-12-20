@@ -1,0 +1,4 @@
+# Documentation, not code: docs/07 contains a FAKE key on purpose for the security demo.
+docs/
+# Third-party / generated
+frontend/assets/

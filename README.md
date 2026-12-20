@@ -16,7 +16,7 @@ The app is small on purpose. The real project is everything **around** it: how t
 | CI/CD | **GitLab CI** | Tests, scans, builds and deploys the app on every push. |
 | Testing | **pytest + Playwright** | pytest checks the code; Playwright opens a real browser and clicks through the live site. |
 | Monitoring | **Prometheus + Grafana + Loki** | Prometheus collects numbers, Loki collects logs, Grafana shows both as a dashboard. |
-| Security | **SonarQube + Trivy** | SonarQube checks our code for bugs and security holes; Trivy checks our Docker images for known vulnerabilities. |
+| Security (DevSecOps) | **SonarQube, Trivy, Gitleaks, Bandit, Semgrep, pip-audit, OWASP ZAP** | Code-level security on every push: leaked secrets (Gitleaks), unsafe Python (Bandit, Semgrep), vulnerable packages (pip-audit, Trivy), risky Terraform/Kubernetes settings (Trivy), code quality gate (SonarQube), image scan + SBOM (Trivy), live attack scan (ZAP). Plus non-root read-only containers, Pod Security "restricted", NetworkPolicies, security headers and a hardened server. |
 | Scripts | **Bash scripts** in `scripts/` | One-command setup, deploy and teardown. |
 
 ## How the app works
@@ -46,7 +46,8 @@ The app is small on purpose. The real project is everything **around** it: how t
 
 ```
  git push ─▶ GitLab pipeline:
-             test ─▶ SonarQube ─▶ build images ─▶ Trivy ─▶ deploy to EC2 ─▶ Playwright
+             test ─▶ code security ─▶ SonarQube ─▶ build images ─▶ Trivy ─▶ deploy to EC2 ─▶ Playwright ─▶ ZAP
+             (Gitleaks, Bandit, Semgrep, pip-audit, Trivy IaC)
                                                              │
                      Terraform made this server ──▶  [ AWS EC2: k3s Kubernetes ]
                      Ansible set it up                 app + Prometheus + Grafana + Loki

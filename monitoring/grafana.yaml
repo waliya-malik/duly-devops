@@ -25,7 +25,7 @@ data:
         folder: Duly
         type: file
         options:
-          path: /var/lib/grafana/dashboards
+          path: /etc/grafana/dashboards
   duly.json: |
     {
       "title": "Duly overview",
@@ -65,10 +65,26 @@ spec:
     metadata:
       labels: { app: grafana }
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 472
+        runAsGroup: 472
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: grafana
           image: grafana/grafana:11.4.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
           env:
+            - { name: GF_LOG_MODE, value: console }          # no log files (read-only disk)
+            - { name: GF_ANALYTICS_REPORTING_ENABLED, value: "false" }
+            - { name: GF_USERS_ALLOW_SIGN_UP, value: "false" }
+            - { name: GF_AUTH_ANONYMOUS_ENABLED, value: "false" }
+            - { name: GF_SECURITY_COOKIE_SECURE, value: "false" }     # set true once Grafana is behind HTTPS
+            - { name: GF_SECURITY_DISABLE_GRAVATAR, value: "true" }
             - name: GF_SECURITY_ADMIN_PASSWORD
               valueFrom:
                 secretKeyRef: { name: grafana-secret, key: admin-password }
@@ -80,10 +96,14 @@ spec:
           volumeMounts:
             - { name: prov, mountPath: /etc/grafana/provisioning/datasources/datasources.yaml, subPath: datasources.yaml }
             - { name: prov, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml, subPath: dashboards.yaml }
-            - { name: prov, mountPath: /var/lib/grafana/dashboards/duly.json, subPath: duly.json }
+            - { name: prov, mountPath: /etc/grafana/dashboards/duly.json, subPath: duly.json }
+            - { name: data, mountPath: /var/lib/grafana }
+            - { name: tmp, mountPath: /tmp }
       volumes:
         - name: prov
           configMap: { name: grafana-provisioning }
+        - { name: data, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
 ---
 apiVersion: v1
 kind: Service

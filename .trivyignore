@@ -1,0 +1,13 @@
+# Accepted security exceptions for "trivy config" (each one explained).
+
+# Egress to the internet is open: the server must download OS updates, k3s and container images.
+AWS-0104
+AVD-AWS-0104
+
+# Public ingress is open on two ports only:
+#   80 = the public website (it has to be reachable by everyone)
+#   22 = SSH, because GitLab's shared runners deploy from changing IPs.
+#        SSH accepts keys only, no root, max 3 tries, fail2ban (ansible/playbook.yml).
+# Grafana (30300) is restricted to your own IP by Terraform validation.
+AWS-0107
+AVD-AWS-0107

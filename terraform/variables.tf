@@ -25,7 +25,11 @@ variable "ssh_cidr" {
 }
 
 variable "grafana_cidr" {
-  description = "Who may open Grafana. Set to your own IP, e.g. 203.0.113.7/32, to keep it private"
+  description = "Who may open Grafana: YOUR IP, e.g. 203.0.113.7/32 (find it with: curl -s https://checkip.amazonaws.com)"
   type        = string
-  default     = "0.0.0.0/0"
+
+  validation {
+    condition     = can(cidrhost(var.grafana_cidr, 0)) && var.grafana_cidr != "0.0.0.0/0"
+    error_message = "Grafana must not be open to the whole internet: use your own IP with /32."
+  }
 }

@@ -15,23 +15,69 @@
         update_cache: true
         cache_valid_time: 3600
 
-    - name: Create a 2 GB swap file
-      ansible.builtin.command: fallocate -l 2G /swapfile
-      args:
-        creates: /swapfile          # skip if it already exists
-      register: swapfile
-
-    - name: Turn the swap file on, now and after every reboot
+    - name: Create a 2 GB swap file and turn it on, now and after every reboot
       ansible.builtin.shell: |
+        fallocate -l 2G /swapfile
         chmod 600 /swapfile
         mkswap /swapfile
         swapon /swapfile
         echo '/swapfile none swap sw 0 0' >> /etc/fstab
-      when: swapfile.changed
-
-    - name: Install k3s (lightweight Kubernetes)
-      ansible.builtin.shell: curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="--write-kubeconfig-mode 644" sh -
       args:
+        creates: /swapfile          # skip if it already exists
+
+    # ---------------- Server hardening (security) ----------------
+    - name: Install security tools (automatic updates, SSH brute-force blocker)
+      ansible.builtin.apt:
+        name: [unattended-upgrades, fail2ban]
+
+    - name: Install security updates automatically every day
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        mode: "0644"
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+
+    - name: SSH - keys only, no root login, few attempts
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/90-hardening.conf
+        mode: "0644"
+        content: |
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PermitRootLogin no
+          MaxAuthTries 3
+          X11Forwarding no
+      notify: Restart ssh
+
+    - name: Start fail2ban (bans IPs that keep failing SSH logins)
+      ansible.builtin.service:
+        name: fail2ban
+        state: started
+        enabled: true
+
+    - name: Kernel network hardening
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/90-hardening.conf
+        mode: "0644"
+        content: |
+          net.ipv4.conf.all.accept_redirects = 0
+          net.ipv4.conf.all.send_redirects = 0
+          net.ipv4.conf.all.accept_source_route = 0
+          net.ipv4.conf.all.log_martians = 1
+          net.ipv4.tcp_syncookies = 1
+          kernel.kptr_restrict = 2
+          kernel.dmesg_restrict = 1
+      notify: Reload sysctl
+
+    # ---------------- Kubernetes ----------------
+    - name: Install k3s (lightweight Kubernetes), with Secrets encrypted on disk
+      ansible.builtin.shell: >
+        set -o pipefail &&
+        curl -sfL https://get.k3s.io |
+        INSTALL_K3S_EXEC="--write-kubeconfig-mode 644 --secrets-encryption" sh -
+      args:
+        executable: /bin/bash
         creates: /usr/local/bin/k3s   # skip if already installed
 
     - name: Wait until the Kubernetes node is Ready
@@ -46,3 +92,13 @@
     - name: Print it
       ansible.builtin.debug:
         var: nodes.stdout_lines
+
+  handlers:
+    - name: Restart ssh
+      ansible.builtin.service:
+        name: ssh
+        state: restarted
+
+    - name: Reload sysctl
+      ansible.builtin.command: sysctl --system
+      changed_when: true

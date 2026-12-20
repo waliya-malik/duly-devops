@@ -76,13 +76,13 @@ resource "aws_instance" "duly" {
   vpc_security_group_ids = [aws_security_group.duly.id]
 
   root_block_device {
-    volume_size = 20     # GB; the free tier includes up to 30 GB
+    volume_size = 20 # GB; the free tier includes up to 30 GB
     volume_type = "gp3"
     encrypted   = true
   }
 
   metadata_options {
-    http_tokens = "required"   # safer instance metadata (IMDSv2)
+    http_tokens = "required" # safer instance metadata (IMDSv2)
   }
 
   tags = {

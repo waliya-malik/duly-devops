@@ -1,0 +1,8 @@
+# Use all default gitleaks rules...
+[extend]
+useDefault = true
+
+# ...except in the demo guide, which shows a FAKE key on purpose (docs/07-demo-and-cleanup.md).
+[allowlist]
+description = "Documented fake demo credentials"
+paths = ['''docs/07-demo-and-cleanup\.md''']

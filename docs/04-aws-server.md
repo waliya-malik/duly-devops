@@ -49,7 +49,7 @@ Copy the settings file and put your choice in it:
 
 ```bash
 cp terraform/terraform.tfvars.example terraform/terraform.tfvars
-nano terraform/terraform.tfvars      # change instance_type if needed, then Ctrl+O, Enter, Ctrl+X
+nano terraform/terraform.tfvars      # set grafana_cidr to YOUR IP/32 (required), change instance_type if needed, then Ctrl+O, Enter, Ctrl+X
 ```
 
 ## 4.4 Make an SSH key

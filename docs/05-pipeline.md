@@ -4,20 +4,39 @@
 
 The recipe is the file **`.gitlab-ci.yml`**. GitLab finds it on every push.
 
-## 5.1 The six stages
+## 5.1 The eight stages (DevSecOps)
 
 ```
-test ─▶ quality ─▶ build ─▶ security ─▶ deploy ─▶ e2e
+test ─▶ code-security ─▶ quality ─▶ build ─▶ image-security ─▶ deploy ─▶ e2e ─▶ dast
 ```
+
+Security is checked **four times**: in the code, in the settings files, in the finished images, and on the live website.
 
 | Stage | Job | What it does | If it fails |
 |---|---|---|---|
-| test | `unit-tests` | Runs the 6 pytest tests and measures code coverage. | Pipeline stops. Broken code never gets further. |
-| quality | `sonarqube` | Sends our code to SonarQube, which looks for bugs, security holes and messy code, then waits for its **Quality Gate** verdict. | Pipeline stops if the gate fails. |
-| build | `build-images` | Builds the backend and frontend Docker images and pushes them to GitLab's registry, tagged with the commit ID. | Pipeline stops. |
-| security | `trivy-scan` | Trivy checks every package inside our images against a database of known vulnerabilities. Any **HIGH** or **CRITICAL** one that has a fix fails the job. It also checks our Kubernetes and Terraform files for risky settings (report only). | Pipeline stops. **Nothing unsafe is deployed.** |
+| test | `unit-tests` | Runs the pytest tests and measures code coverage. | Pipeline stops. Broken code never gets further. |
+| code-security | `gitleaks` | Searches the **whole git history** for leaked passwords, API keys and tokens. | Pipeline stops. |
+| code-security | `bandit` | **SAST** for Python: finds unsafe code such as SQL injection, `eval`, weak crypto, hard-coded passwords. | Pipeline stops on medium/high issues. |
+| code-security | `semgrep` | **SAST** with security rule packs for Python, Dockerfiles and JavaScript. Results also appear in GitLab's Security tab. | Pipeline stops. |
+| code-security | `pip-audit` | Checks every Python package in `requirements.txt` against known vulnerabilities. | Pipeline stops. |
+| code-security | `trivy-iac` | Checks Terraform, Kubernetes and Dockerfiles for risky settings (root containers, open firewall...). Accepted exceptions are explained in `.trivyignore`. | Pipeline stops on HIGH/CRITICAL. |
+| code-security | `trivy-deps` | Vulnerable dependencies and secrets in the source tree. | Pipeline stops. |
+| quality | `sonarqube` | SonarQube looks for bugs, security hotspots and messy code (Bandit's findings are imported too), then waits for its **Quality Gate** verdict. | Pipeline stops if the gate fails. |
+| build | `build-images` | Builds the backend and frontend Docker images and pushes them to GitLab's registry, tagged with the commit ID. Runs only if **all** security jobs passed. | Pipeline stops. |
+| image-security | `trivy-images` | Trivy checks every package inside the images. Any **HIGH** or **CRITICAL** one that has a fix fails the job. Also saves an **SBOM** (list of everything inside each image). | Pipeline stops. **Nothing unsafe is deployed.** |
 | deploy | `deploy` | Only on `main`. Logs into the EC2 server over SSH, copies the Kubernetes files, runs `scripts/deploy.sh`. | Pipeline stops, the old version keeps running. |
-| e2e | `e2e-tests` | Only on `main`. Playwright opens the **live** website in a browser, adds a task, ticks it, deletes it, and waits for the worker's reminder. | Shows the new version is broken. |
+| e2e | `e2e-tests` | Only on `main`. Playwright opens the **live** website: adds, ticks and deletes a task, waits for the worker's reminder, and checks security headers, XSS and that `/metrics` is private. | Shows the new version is broken. |
+| dast | `zap-dast` | Only on `main`. **OWASP ZAP** scans the live website from the outside like an attacker (DAST) and saves an HTML report. | Pipeline goes red on real problems. |
+
+### Security inside the cluster and on the server
+
+| Where | Protection |
+|---|---|
+| Kubernetes | The `taskapp` namespace enforces **Pod Security "restricted"**: every container runs as a non-root user, with a read-only disk, no Linux capabilities and no privilege escalation. |
+| Kubernetes | **NetworkPolicies** (`k8s/30-network-policies.yaml`): only frontend → backend → database/Redis traffic is allowed; everything else is blocked. |
+| Website | nginx sends security headers (Content-Security-Policy, X-Frame-Options, nosniff) and hides its version. |
+| Server | Ansible turns on automatic security updates, fail2ban, key-only SSH without root, kernel hardening, and k3s Secret encryption on disk. |
+| AWS | Encrypted disk, IMDSv2, Grafana open to **your IP only** (Terraform refuses `0.0.0.0/0`). |
 
 ## 5.2 Add the variables
 
