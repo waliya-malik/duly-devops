@@ -148,6 +148,18 @@
         mode: "0600"
       loop: [ubuntu, deploy]
 
+    - name: Make kubectl use that private kubeconfig, also for commands run over SSH
+      ansible.builtin.blockinfile:
+        path: "/home/{{ item }}/.bashrc"
+        insertbefore: BOF
+        marker: "# {mark} kubeconfig (managed by Ansible)"
+        block: export KUBECONFIG="$HOME/.kube/config"
+        owner: "{{ item }}"
+        group: "{{ item }}"
+        mode: "0644"
+        create: true
+      loop: [ubuntu, deploy]
+
     # ---------------- Monitoring + app ----------------
     - name: Copy the Kubernetes files and scripts to the server
       ansible.builtin.copy:
