@@ -19,7 +19,7 @@ variable "public_key_path" {
 }
 
 variable "ssh_cidr" {
-  description = "Who may connect over SSH. 0.0.0.0/0 is needed for GitLab's shared runners; login still needs the private key"
+  description = "Who may connect over SSH. 0.0.0.0/0 is needed for GitHub Actions runners; login still needs the private key"
   type        = string
   default     = "0.0.0.0/0"
 }

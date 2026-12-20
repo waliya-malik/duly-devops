@@ -1,7 +1,9 @@
-# Terraform creates our server on AWS:
-#   1. an SSH key pair (so we can log in),
-#   2. a security group (the firewall: which ports are open),
-#   3. the EC2 virtual machine itself, running Ubuntu 24.04.
+# Terraform creates our whole cloud setup on AWS:
+#   1. a VPC with a public subnet and internet gateway (network.tf),
+#   2. an SSH key pair (so we and the GitHub Actions pipeline can log in),
+#   3. a security group (the firewall: which ports are open),
+#   4. the EC2 virtual machine itself, running Ubuntu 24.04,
+#   5. an Elastic IP: a fixed public address that survives stop/start.
 
 terraform {
   required_version = ">= 1.6"
@@ -27,7 +29,7 @@ data "aws_ami" "ubuntu" {
   }
 }
 
-# Upload our public SSH key so we (and the GitLab pipeline) can log in
+# Upload our public SSH key so we (and the GitHub Actions pipeline) can log in
 resource "aws_key_pair" "deployer" {
   key_name   = "duly-key"
   public_key = file(pathexpand(var.public_key_path))
@@ -37,9 +39,10 @@ resource "aws_key_pair" "deployer" {
 resource "aws_security_group" "duly" {
   name        = "duly-sg"
   description = "Duly: SSH, web and Grafana"
+  vpc_id      = aws_vpc.duly.id
 
   ingress {
-    description = "SSH (key login only). Open to all because GitLab's runners use changing IPs"
+    description = "SSH (key login only). Open to all because GitHub Actions runners use changing IPs"
     from_port   = 22
     to_port     = 22
     protocol    = "tcp"
@@ -73,6 +76,7 @@ resource "aws_instance" "duly" {
   ami                    = data.aws_ami.ubuntu.id
   instance_type          = var.instance_type
   key_name               = aws_key_pair.deployer.key_name
+  subnet_id              = aws_subnet.public.id
   vpc_security_group_ids = [aws_security_group.duly.id]
 
   root_block_device {
@@ -87,6 +91,18 @@ resource "aws_instance" "duly" {
 
   tags = {
     Name    = "duly-server"
+    Project = "devops-lab"
+  }
+}
+
+# A fixed public IP address: it stays the same when the server is stopped and started again,
+# so the EC2_HOST setting in GitHub never has to change.
+resource "aws_eip" "duly" {
+  domain     = "vpc"
+  instance   = aws_instance.duly.id
+  depends_on = [aws_internet_gateway.duly]
+  tags = {
+    Name    = "duly-ip"
     Project = "devops-lab"
   }
 }

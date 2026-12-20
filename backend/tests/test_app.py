@@ -49,4 +49,6 @@ def test_worker_sends_reminder_once(client):
 
 def test_metrics_exposed(client):
     client.post("/api/tasks", json={"title": "Check metrics"})
-    assert "tasks_created_total" in client.get("/metrics/").text
+    text = client.get("/metrics/").text
+    assert "tasks_created_total" in text
+    assert "http_request_duration_seconds_bucket" in text  # response time, for Grafana and alerts
