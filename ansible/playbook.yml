@@ -1,7 +1,8 @@
 # Ansible sets up the fresh EC2 server completely, so nothing is done by hand:
 #   - packages, swap, Docker,
 #   - security hardening (automatic updates, fail2ban, SSH, kernel),
-#   - users: "deploy" (used only by the GitHub Actions pipeline, no sudo),
+#   - users: "waliya" (the admin, logs in with your own SSH key, has sudo),
+#            "deploy" (used only by the GitHub Actions pipeline, no sudo),
 #   - k3s (a small, complete Kubernetes),
 #   - the monitoring stack (Prometheus, Grafana, Loki, alerts), separate from the pipeline,
 #   - the app itself, if its images are already on Docker Hub.
@@ -14,6 +15,9 @@
     project_dir: "{{ playbook_dir }}/.."
     # Public key of the pipeline's SSH key (scripts/setup.sh creates it): only the "deploy" user accepts it
     deploy_public_key: "{{ lookup('env', 'HOME') }}/.ssh/duly-deploy.pub"
+    # The admin user and the public key it logs in with (the same key Terraform put on the server)
+    admin_user: waliya
+    admin_public_key: "{{ lookup('env', 'HOME') }}/.ssh/duly.pub"
     # Your Docker Hub username; when set, Ansible also deploys the app's ":latest" images
     dockerhub_username: ""
 
@@ -115,20 +119,37 @@
         var: nodes.stdout_lines
 
     # ---------------- Users ----------------
+    - name: Create the admin user (logs in with your SSH key, can use sudo and docker)
+      ansible.builtin.user:
+        name: "{{ admin_user }}"
+        shell: /bin/bash
+        create_home: true
+        groups: [sudo, docker]
+        append: true
+
+    - name: Let the admin user use sudo without a password (it has no password, only an SSH key)
+      ansible.builtin.copy:
+        content: "{{ admin_user }} ALL=(ALL) NOPASSWD:ALL\n"
+        dest: "/etc/sudoers.d/90-{{ admin_user }}"
+        owner: root
+        group: root
+        mode: "0440"
+        validate: visudo -cf %s
+
     - name: Create the "deploy" user (the pipeline logs in as this user; it has no sudo)
       ansible.builtin.user:
         name: deploy
         shell: /bin/bash
         create_home: true
 
-    - name: Create .ssh and .kube folders for ubuntu and deploy
+    - name: Create .ssh and .kube folders for ubuntu, the admin user and deploy
       ansible.builtin.file:
         path: "/home/{{ item.0 }}/{{ item.1 }}"
         state: directory
         owner: "{{ item.0 }}"
         group: "{{ item.0 }}"
         mode: "0700"
-      loop: "{{ ['ubuntu', 'deploy'] | product(['.ssh', '.kube']) | list }}"
+      loop: "{{ ['ubuntu', admin_user, 'deploy'] | product(['.ssh', '.kube']) | list }}"
 
     - name: Allow the pipeline's SSH key to log in as deploy
       ansible.builtin.copy:
@@ -138,7 +159,15 @@
         group: deploy
         mode: "0600"
 
-    - name: Give ubuntu and deploy their own private copy of the Kubernetes login (kubeconfig)
+    - name: Allow your SSH key to log in as the admin user
+      ansible.builtin.copy:
+        content: "{{ lookup('file', admin_public_key) }}\n"
+        dest: "/home/{{ admin_user }}/.ssh/authorized_keys"
+        owner: "{{ admin_user }}"
+        group: "{{ admin_user }}"
+        mode: "0600"
+
+    - name: Give each user their own private copy of the Kubernetes login (kubeconfig)
       ansible.builtin.copy:
         src: /etc/rancher/k3s/k3s.yaml
         remote_src: true
@@ -146,7 +175,7 @@
         owner: "{{ item }}"
         group: "{{ item }}"
         mode: "0600"
-      loop: [ubuntu, deploy]
+      loop: [ubuntu, "{{ admin_user }}", deploy]
 
     - name: Make kubectl use that private kubeconfig, also for commands run over SSH
       ansible.builtin.blockinfile:
@@ -158,7 +187,7 @@
         group: "{{ item }}"
         mode: "0644"
         create: true
-      loop: [ubuntu, deploy]
+      loop: [ubuntu, "{{ admin_user }}", deploy]
 
     # ---------------- Monitoring + app ----------------
     - name: Copy the Kubernetes files and scripts to the server
